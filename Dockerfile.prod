@@ -1,0 +1,23 @@
+FROM php:8.3-fpm-bookworm
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends $PHPIZE_DEPS libonig5 libonig-dev libpq5 libpq-dev unzip \
+    && docker-php-ext-install mbstring pdo_pgsql \
+    && pecl install redis-6.2.0 \
+    && docker-php-ext-enable redis \
+    && apt-get purge -y --auto-remove $PHPIZE_DEPS libonig-dev libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+WORKDIR /var/www/html
+
+COPY composer.json composer.lock ./
+RUN composer install --no-dev --no-interaction --no-progress --prefer-dist \
+    --no-scripts --ignore-platform-req=php+
+
+COPY . .
+RUN php artisan package:discover --ansi \
+    && chown -R www-data:www-data storage bootstrap/cache
+
+EXPOSE 9000
+CMD ["php-fpm"]
