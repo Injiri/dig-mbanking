@@ -90,13 +90,14 @@ const actionLabels: Record<BankingAction, string> = {
   deposit: 'Deposit via M-Pesa', transfer: 'Send money', withdrawal: 'Withdraw funds', loan: 'Apply for a loan', repayment: 'Repay your loan',
 }
 
-function ActionDialog({ action, data, client, onClose, onSuccess }: { action: BankingAction; data: Dashboard; client: BankingClient; onClose: () => void; onSuccess: (message: string) => void }) {
-  const [currency, setCurrency] = useState<Currency>('KES')
+function ActionDialog({ action, data, client, initialLoanId, onClose, onSuccess }: { action: BankingAction; data: Dashboard; client: BankingClient; initialLoanId?: string; onClose: () => void; onSuccess: (message: string) => void }) {
+  const initialLoan = data.loans.find((loan) => loan.id === initialLoanId) ?? data.loans[0]
+  const [currency, setCurrency] = useState<Currency>(action === 'repayment' ? initialLoan?.currency ?? 'KES' : 'KES')
   const [amount, setAmount] = useState('')
   const [recipient, setRecipient] = useState('')
   const [purpose, setPurpose] = useState('')
   const [term, setTerm] = useState('12')
-  const [loanId, setLoanId] = useState(data.loans[0]?.id ?? '')
+  const [loanId, setLoanId] = useState(initialLoan?.id ?? '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const submitting = useRef(false)
@@ -123,7 +124,7 @@ function ActionDialog({ action, data, client, onClose, onSuccess }: { action: Ba
       <label>Amount ({currency})<input autoFocus inputMode="decimal" placeholder="0.00" value={amount} onChange={(event) => setAmount(event.target.value)} required disabled={busy} maxLength={14} /></label>
       {(action === 'deposit' || action === 'transfer') && <label>{action === 'deposit' ? 'M-Pesa phone number' : 'Recipient account or phone'}<input value={recipient} onChange={(event) => setRecipient(event.target.value)} placeholder={action === 'deposit' ? '0712345678' : 'Account number or phone'} required disabled={busy} maxLength={80} /></label>}
       {action === 'loan' && <><label>Loan purpose<input value={purpose} onChange={(event) => setPurpose(event.target.value)} placeholder="e.g. Business expansion" required maxLength={160} disabled={busy} /></label><label>Repayment term (months)<input type="number" min="1" max="60" value={term} onChange={(event) => setTerm(event.target.value)} required disabled={busy} /></label></>}
-      {action === 'repayment' && <label>Loan<select value={loanId} onChange={(event) => setLoanId(event.target.value)} required disabled={busy}><option value="">Choose a loan</option>{data.loans.filter((loan) => loan.repaid < loan.principal).map((loan) => <option key={loan.id} value={loan.id}>{loan.name} · {money(loan.principal - loan.repaid, loan.currency)} outstanding</option>)}</select></label>}
+      {action === 'repayment' && <label>Loan<select value={loanId} onChange={(event) => { setLoanId(event.target.value); const loan = data.loans.find((item) => item.id === event.target.value); if (loan) setCurrency(loan.currency) }} required disabled={busy}><option value="">Choose a loan</option>{data.loans.filter((loan) => loan.repaid < loan.principal).map((loan) => <option key={loan.id} value={loan.id}>{loan.name} · {money(loan.principal - loan.repaid, loan.currency)} outstanding</option>)}</select></label>}
       {action === 'deposit' && <p className="form-note">An M-Pesa prompt is requested on your phone in live mode. Your balance changes only after confirmed settlement.</p>}
       {action === 'loan' && <p className="form-note">Subject to eligibility and approval. Applying does not disburse funds.</p>}
       {error && <p className="inline-error" role="alert">{error}</p>}
@@ -175,7 +176,7 @@ function LoanQueue({ data, onReview }: { data: Dashboard; onReview: (review: Rev
   </Panel>
 }
 
-function Loans({ data, onRepay }: { data: Dashboard; onRepay: () => void }) {
+function Loans({ data, onRepay }: { data: Dashboard; onRepay: (loanId: string) => void }) {
   return <Panel title="Your loans" subtitle="Steady steps towards your next big thing.">
     {!data.loans.length && <div className="empty-state"><h3>No active loans</h3><p>Apply for a loan to support your next goal.</p></div>}
     {data.loans.map((loan) => {
@@ -183,7 +184,7 @@ function Loans({ data, onRepay }: { data: Dashboard; onRepay: () => void }) {
       return <div className="loan-card" key={loan.id}><div className="loan-title"><span className="transaction-icon credit"><Icon name="loan" /></span><div><h3>{loan.name}</h3><p>{loan.id} · {money(loan.principal, loan.currency)}</p></div><span className="loan-percent">{progress}%<small>repaid</small></span></div>
         <progress value={progress} max={100} aria-label={`${loan.name} repayment progress`} />
         <div className="loan-numbers"><span>Repaid<strong>{money(loan.repaid, loan.currency)}</strong></span><span>Remaining<strong>{money(Math.max(0, loan.principal - loan.repaid), loan.currency)}</strong></span></div>
-        <div className="repayment-note"><div><small>{progress === 100 ? 'Fully repaid' : `Next payment · ${dateLabel(loan.dueDate)}`}</small><strong>{progress === 100 ? 'Well done!' : money(loan.nextPayment, loan.currency)}</strong></div><button className="button secondary small" onClick={onRepay} disabled={progress === 100}>Repay loan<Icon name="chevron" size={14} /></button></div>
+        <div className="repayment-note"><div><small>{progress === 100 ? 'Fully repaid' : `Next payment · ${dateLabel(loan.dueDate)}`}</small><strong>{progress === 100 ? 'Well done!' : money(loan.nextPayment, loan.currency)}</strong></div><button className="button secondary small" onClick={() => onRepay(loan.id)} disabled={progress === 100}>Repay loan<Icon name="chevron" size={14} /></button></div>
       </div>
     })}
     {data.applications.filter((item) => item.name === data.user.name).map((item) => <div className="member-application" key={item.id}><div><strong>{item.purpose}</strong><small>{money(item.amount, item.currency)} · {item.termMonths} months</small></div><Badge status={item.status} /></div>)}
@@ -198,6 +199,7 @@ export default function App({ client: suppliedClient }: { client?: BankingClient
   const [mode, setMode] = useState<'customer' | 'admin'>('customer')
   const [page, setPage] = useState('overview')
   const [action, setAction] = useState<BankingAction | null>(null)
+  const [selectedLoanId, setSelectedLoanId] = useState<string>()
   const [review, setReview] = useState<Review | null>(null)
   const [notice, setNotice] = useState('')
   const [refreshVersion, setRefreshVersion] = useState(0)
@@ -215,6 +217,7 @@ export default function App({ client: suppliedClient }: { client?: BankingClient
   const canAdmin = Boolean(data && ['admin', 'teller'].includes(data.user.role))
   const admin = mode === 'admin' && canAdmin
   function switchMode(next: 'customer' | 'admin') { setMode(next); setPage('overview') }
+  function repayLoan(loanId: string) { setSelectedLoanId(loanId); setAction('repayment') }
   function reload() { setLoading(true); setError(''); setRefreshVersion((version) => version + 1) }
   function success(message: string) { setAction(null); setReview(null); setNotice(message); reload() }
   const nav: { id: string; label: string; icon: IconName }[] = admin
@@ -254,13 +257,13 @@ export default function App({ client: suppliedClient }: { client?: BankingClient
                 ['withdrawal', 'Withdraw', 'Your money, on hand', 'up'],
                 ['loan', 'Apply for a loan', 'Give your goals a boost', 'loan'],
               ] as const).map(([key, title, subtitle, icon]) => <button key={key} className="quick-action" aria-label={title} onClick={() => setAction(key)}><span className={`quick-icon ${key}`}><Icon name={icon} size={21} /></span><span><strong>{title}</strong><small>{subtitle}</small></span><Icon name="chevron" size={16} /></button>)}</section>
-              <div className="customer-grid"><Transactions items={data.transactions} compact onViewAll={() => setPage('transactions')} /><div className="right-column"><Loans data={data} onRepay={() => setAction('repayment')} /><div className="goal-card"><span className="goal-illustration">↗</span><p>BUILT FOR YOUR NEXT CHAPTER</p><h2>Big dreams.<br />A little head start.</h2><p>Flexible SACCO loans that grow with your ambitions.</p><button className="text-button" onClick={() => setAction('loan')}>Explore a loan<Icon name="chevron" size={16} /></button></div></div></div>
+              <div className="customer-grid"><Transactions items={data.transactions} compact onViewAll={() => setPage('transactions')} /><div className="right-column"><Loans data={data} onRepay={repayLoan} /><div className="goal-card"><span className="goal-illustration">↗</span><p>BUILT FOR YOUR NEXT CHAPTER</p><h2>Big dreams.<br />A little head start.</h2><p>Flexible SACCO loans that grow with your ambitions.</p><button className="text-button" onClick={() => setAction('loan')}>Explore a loan<Icon name="chevron" size={16} /></button></div></div></div>
             </>}
             {page === 'transactions' && <Transactions items={data.transactions} />}
-            {page === 'loans' && <><div className="section-action"><button className="button primary" onClick={() => setAction('loan')}><Icon name="plus" size={17} />Apply for a loan</button></div><Loans data={data} onRepay={() => setAction('repayment')} /></>}
+            {page === 'loans' && <><div className="section-action"><button className="button primary" onClick={() => setAction('loan')}><Icon name="plus" size={17} />Apply for a loan</button></div><Loans data={data} onRepay={repayLoan} /></>}
           </>}
           <footer className="page-footer"><span><Icon name="shield" size={14} />{client.demo ? 'Demo data resets when you reload this page.' : `Member ${data.user.memberNumber}`}</span><span>Last updated {new Date(data.updatedAt).toLocaleTimeString('en-KE', { hour: '2-digit', minute: '2-digit' })} · Kijani Digital Banking</span></footer>
-          {action && <ActionDialog action={action} data={data} client={client} onClose={() => setAction(null)} onSuccess={success} />}
+          {action && <ActionDialog action={action} data={data} client={client} initialLoanId={selectedLoanId} onClose={() => setAction(null)} onSuccess={success} />}
           {review && <ReviewDialog review={review} client={client} onClose={() => setReview(null)} onSuccess={success} />}
         </>}
       </main>

@@ -75,6 +75,22 @@ describe('customer banking', () => {
     await user.click(screen.getByRole('button', { name: /Submit application/ }))
     expect(await screen.findByText('Equipment')).toBeInTheDocument()
   })
+  it('repays the clicked loan and selects its currency when multiple loans exist', async () => {
+    const client = createDemoClient()
+    const data = await client.getDashboard()
+    data.loans.push({ ...data.loans[0], id: 'loan-usd', name: 'Education loan', currency: 'USD', principal: 150000, repaid: 50000 })
+    const submitAction = vi.fn().mockResolvedValue({ message: 'Repayment completed.' })
+    const user = userEvent.setup()
+    render(<App client={{ ...client, getDashboard: async () => data, submitAction }} />)
+    await screen.findByRole('heading', { name: 'Education loan' })
+    await user.click(screen.getAllByRole('button', { name: 'Repay loan' })[1])
+    expect(screen.getByLabelText('Loan')).toHaveValue('loan-usd')
+    expect(screen.getByLabelText('Wallet')).toHaveValue('USD')
+    await user.type(screen.getByLabelText('Amount (USD)'), '100')
+    await user.click(screen.getByRole('button', { name: /Confirm request/ }))
+    expect(submitAction).toHaveBeenCalledWith(expect.objectContaining({ action: 'repayment', loanId: 'loan-usd', currency: 'USD', amount: 10000 }))
+    await screen.findByText('Repayment completed.')
+  })
 })
 
 describe('teller and admin', () => {
