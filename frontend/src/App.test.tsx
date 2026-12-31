@@ -23,6 +23,8 @@ describe('customer banking', () => {
     expect(screen.getByText('KES 248,650.00')).toBeInTheDocument()
     expect(screen.getByText('USD 1,840.50')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Deposit via M-Pesa/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Transactions' })).toHaveAttribute('aria-label', 'Transactions')
+    expect(screen.getByRole('link', { name: /skip to main content/ })).toHaveAttribute('href', '#main')
     expect(screen.getByRole('progressbar')).toHaveAttribute('value', '65')
   })
   it('filters transaction history and exports only matching rows', async () => {
