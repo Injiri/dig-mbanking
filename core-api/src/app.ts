@@ -2,6 +2,7 @@ import bcrypt from "bcryptjs";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type Database from "better-sqlite3";
 import express, { type ErrorRequestHandler, type NextFunction, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import jwt, { type JwtPayload } from "jsonwebtoken";
 import { SYSTEM_ACCOUNT_IDS } from "./db.js";
 import { ApiError, requireValue } from "./errors.js";
@@ -255,13 +256,28 @@ export function createApp(options: AppOptions) {
   app.locals.db = db;
   app.use(express.json({ limit: "64kb" }));
 
+  const apiLimiter = rateLimit({
+    windowMs: 60_000,
+    limit: 120,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+  });
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60_000,
+    limit: 10,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    handler: (_req, res) => res.status(429).json({ error: "Too many authentication attempts" }),
+  });
+  app.use("/api/v1", apiLimiter);
+
   const authenticated = authRequired(options.jwtSecret);
   const staff = allowRoles("teller", "admin");
   const administrator = allowRoles("admin");
 
   app.get("/api/v1/health", (_req, res) => res.json({ status: "ok" }));
 
-  app.post("/api/v1/auth/register", async (req: AuthRequest, res) => {
+  app.post("/api/v1/auth/register", authLimiter, async (req: AuthRequest, res) => {
     const body = bodyOf(req);
     const email = stringField(body.email, "email", 3, 254).toLowerCase();
     requireValue(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email), 422, "email is invalid");
@@ -305,7 +321,7 @@ export function createApp(options: AppOptions) {
     });
   });
 
-  app.post("/api/v1/auth/login", async (req: AuthRequest, res) => {
+  app.post("/api/v1/auth/login", authLimiter, async (req: AuthRequest, res) => {
     const body = bodyOf(req);
     const email = stringField(body.email, "email", 3, 254).toLowerCase();
     const password = stringField(body.password, "password", 1, 200);
@@ -318,7 +334,7 @@ export function createApp(options: AppOptions) {
     res.json({ token });
   });
 
-  app.post("/api/v1/auth/bootstrap-admin", async (req: AuthRequest, res) => {
+  app.post("/api/v1/auth/bootstrap-admin", authLimiter, async (req: AuthRequest, res) => {
     requireValue(options.bootstrapAdminKey, 404, "Admin bootstrap is disabled");
     const suppliedKey = req.get("X-Bootstrap-Key") ?? "";
     const expected = Buffer.from(options.bootstrapAdminKey!);

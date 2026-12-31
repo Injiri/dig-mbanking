@@ -19,7 +19,7 @@ curl -X POST http://localhost:3000/api/v1/auth/bootstrap-admin \
   -d '{"email":"admin@example.test","password":"change-this-password","full_name":"Administrator"}'
 ```
 
-Tokens are signed with HS256 and expire after one hour. `JWT_SECRET` must be at least 32 characters. New registrations always receive the `customer` role. Admins can assign customer, teller, or admin roles; only admins can review KYC and view audit logs. KYC accepts a name, phone number, and only the last four digits of an identity number; raw identity documents and numbers are intentionally not retained.
+Tokens are signed with HS256 and expire after one hour. `JWT_SECRET` must be at least 32 characters. API requests are limited to 120 per minute per client IP; registration, login, and admin bootstrap are additionally limited to 10 per 15 minutes. For multi-instance deployments, configure a shared rate-limit store and trusted proxy settings at the deployment layer. New registrations always receive the `customer` role. Admins can assign customer, teller, or admin roles; only admins can review KYC and view audit logs. KYC accepts a name, phone number, and only the last four digits of an identity number; raw identity documents and numbers are intentionally not retained.
 
 ## Money and ledger rules
 
